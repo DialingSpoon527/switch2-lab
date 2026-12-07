@@ -1,5 +1,10 @@
 # Runtime binary identities
 
+The files in `out/` are preserved from the November 2026 runtime. They do not
+match the 20261201.1-based source in this directory and must not be combined
+with its newly built components as a startup set. The December console build
+is documented in [TESTING.md](TESTING.md) but is not bundled here.
+
 HEN, RO, supervisor, controller and ping retain the exact bytes used on the
 maintainer's console on 25 November 2026, combined manager build **2026112505**.
 The bootstrap was rebuilt on November 27 to add optional auto-start exclusions;

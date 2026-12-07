@@ -50,3 +50,40 @@ were not exercised on hardware; the parser's offline checks are separate.
 This test did not repeat HEN replacement or test arbitrary third-party plugins,
 ordinary gameplay stability, other firmware or recovery from interrupted writes.
 Firmware was not independently reread during this test.
+
+## December 6 source revision: official kaiHEN 20261201.1
+
+The current source was ported onto official commit
+`605b6ba6066fb38fa6f451a872113ab4632a59fc`. It includes custom manager
+build 2026120101, HEN protocol 14, the upstream LayeredFS and attach modules,
+and the RO code-read correction in `ro/source/fs_memory.cpp`.
+
+On one Switch 2, a fresh Seedsow launch started the custom HEN and its
+hotupdate supervisor. The manager's private query returned the supervisor as
+running with result zero. The first port boot reached LayeredFS image check
+step 13 and failed with result `0x1759`. Its custom RO reader rejected FS text
+pages without `Perm_R`, while the upstream reader accepted static code pages.
+After changing that check while retaining the custom FS heap access, a fresh
+boot reported LayeredFS phase 10, result zero. The HEN bridge initialized and
+served IPC requests. The corrected RO binary was read back from SD with the
+same SHA-256 as the build:
+`4a52b5bb0a6fc2341d9468cf62dfe0d298f8e152fa13d031f2cc5e3f1902c502`.
+The source builds for bootstrap, HEN and supervisor had SHA-256 values
+`3687eb95b9e6dbaae30c62b697c3f53683a7e7e995daa3684da02324b7df8849`,
+`9b5fff604cb8321d91bc0ed5ed369d6470cfc027a4a7871e0f404b6c1de4f9fd`,
+and `74198593ecc88d6193fa82e910660459e3eed82b6df009d691a42edc6a730b90`.
+These December binaries are not included in `out/`.
+
+The ten optional plugin files and their no-autostart markers were restored on
+SD after LayeredFS passed. Their on-demand operation and behavior after another
+reboot were not tested in this revision. The HEN replacement controller was
+built but its live handoff was not tested. Host HEN/RO checks, LayeredFS tests,
+bootstrap parser checks and plugin-controller tests passed locally; they do not
+substitute for console use.
+
+One converted Mario Kart 8 Deluxe library copy did not reach gameplay through
+the Seedsow host. A similar failure was reported with the prior runtime. No
+cause was established. That game copy was subsequently removed from SD at the
+maintainer's request. This startup result does not establish ordinary gameplay
+stability or broad LayeredFS compatibility. Firmware was not independently
+reread during this December test.

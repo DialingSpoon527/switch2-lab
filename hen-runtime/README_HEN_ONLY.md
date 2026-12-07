@@ -1,40 +1,21 @@
-# Core build helper output
+# HEN-only updater compatibility
 
-This output belongs to the combined kaiHEN runtime, manager build 2026112505,
-based on upstream 20261123. It contains freshly built files, not the previously
-console-tested downloads. New builds have no inherited hardware result.
+This source revision uses HEN protocol 14 and manager build 2026120101 on
+official kaiHEN 20261201.1. A fresh Seedsow boot initialized HEN, the custom
+supervisor and LayeredFS on one console. HEN-only live replacement was not
+tested with this revision. Its supervisor and controller must be rebuilt
+together for any replacement experiment.
 
-`first-install/` contains the core bootstrap, RO, HEN, supervisor and updater app,
-plus the selected official companion files. Match them to your acquisition or
-untethered launcher. The standalone package layout keeps bootstrap.bin and
-ro/main outside sdcard/; an untethered launcher may require different paths.
-Preserve a working entrypoint and matched files before changing startup inputs.
-The separate Plugin starter/ping example binaries are not packaged by this helper.
+The earlier protocol-7 stack cannot be upgraded by replacing HEN alone.
+Its RO lacks new upstream patch APIs and uses a different custom reader identity.
+Use the reviewed matched SD migration and a fresh Seedsow launch. Never arm an
+automatic updater request as part of this migration.
 
-`hen-update/` contains a candidate HEN under sdcard/kaihen/hotupdate/staged/hen/main
-and its checksum manifest. Copying sdcard/ does not queue a replacement. The
-one-shot command examples are deliberately outside sdcard/.
+Future HEN-only replacement requires a compatible RO/bootstrap/supervisor, no
+non-supervisor plugins running and safe game-arm quiescence. Any LayeredFS
+installation attempt vetoes live HEN replacement for that boot. Removing the
+disabled marker does not uninstall resident code. Restoring hook bytes does not
+prove FS quiescence. Do not force hold/stop checks.
 
-To request one replacement with the matching supervisor already running:
-
-1. Stop other managed plugins and confirm they exited. Keep the supervisor.
-2. Copy the candidate sdcard/ contents to SD and finish transfers.
-3. For status only, open HEN updater without a command file.
-4. For a dry run, copy commands/DRY-RUN.txt to SD as
-   /kaihen/hotupdate/hen-command.txt, then open HEN updater.
-5. For an actual replacement, use commands/APPLY.txt at that same path.
-6. After the app reports the request queued, leave it and close the actual
-   host game from HOME. Leaving the NRO alone does not close the host process.
-7. Wait for the completed transaction result before opening another host.
-   A queued request is not a successful handoff. Preserve reports on uncertainty;
-   do not blindly repeat a timed-out operation.
-
-Plugin launches can keep a stable host open; HEN replacement still needs host
-exit. Plugin registrations are not migrated across HEN generations. A failed
-privileged operation can lose HEN or leave uncertain FS state. SD backups do not
-guarantee recovery from persistent-storage damage. Different-version upgrades
-and ban safety have not been established.
-
-`source/` contains the full matching source, detailed guides, test descriptions
-and component licenses. The runtime is a GPL-2.0-only derivative with separately
-licensed API/runtime components and examples. Retain applicable notices.
+The updater changes SD staging/packages and resident process ownership. It cannot
+repair NAND, restore a damaged Seedsow save or recover an unavailable entitlement.

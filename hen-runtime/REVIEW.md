@@ -1,4 +1,8 @@
-# Changes in this HEN-only revision
+# Historical review of the November HEN-only revision
+
+This review describes the earlier 20261123-based source and preserved `out/`
+binaries. The current source was ported onto official kaiHEN 20261201.1;
+its later hardware observations and limits are in [TESTING.md](TESTING.md).
 
 This revision retains the V11-derived HEN process handoff while removing live RO replacement. Existing RO routes the handoff; it is not itself replaced. It is separate from V24/V24.1's experimental RO-backend updater.
 

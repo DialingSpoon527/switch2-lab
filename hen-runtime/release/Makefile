@@ -3,20 +3,29 @@
 # Builds the kaiHEN release zip:
 #   sdcard/                      copied to the SD card as it is:
 #     hbmenu.nro
+#     kaihen/bin/ro/main         RO, which the host also reads during
+#                                acquisition
 #     kaihen/bin/hen/main        kaiHEN
 #     kaihen/bin/game/main       nx-hbloader
+#     kaihen/bin/attach/subsdk   the attach module that LayeredFS adds to games
 #     kaihen/lib/                the shared libraries of dynamically linked
 #                                programs
-#     switch/ounceshell.nro      OunceShell, the VitaShell port
-#   ro/main, bootstrap.bin       the host reads these during acquisition
+#     kaihen/system.json         those libraries, by devkit package, with
+#                                their versions and SHA-256
+#     switch/ounceshell/ounceshell.nro
+#                                OunceShell, the VitaShell port, in the folder
+#                                that holds its settings
+#   bootstrap.bin                the host reads it during acquisition
 #   licenses/                    the licenses of everything above
 #
 # The Dockerfile runs this with RELEASE=1 and sets the sources and commits:
 #   make -f release/Makefile RELEASE_ZIP=FILE \
 #       HBLOADER_URL=... HBLOADER_COMMIT=... HBMENU_URL=... HBMENU_COMMIT=... \
-#       OUNCESHELL_URL=... OUNCESHELL_COMMIT=...
+#       OUNCESHELL_URL=... OUNCESHELL_COMMIT=... VERSION=...
+# VERSION is the release's version, for kaihen/system.json.
 DEVKITPRO ?= /opt/devkitpro
 RELEASE_ZIP ?= build/kaiHEN.zip
+VERSION ?= dev
 DEPS := build/release
 HBLOADER := $(DEPS)/nx-hbloader
 HBMENU := $(DEPS)/nx-hbmenu
@@ -29,11 +38,17 @@ LICENSES := $(STAGE)/licenses
 # Vulkan driver, the GL library, and the libraries with the names that code
 # written for Linux loads with dlopen. They are the packages' NROs, as the
 # devkit's image has them.
+LIBOUNCE_SHARED := libounce.so.1 libstdc++.so.6
 OUNCEVK_SHARED := libouncevk.so.1 libouncevk-gl.so.1 libvulkan.so.1 \
 	libEGL.so.1 libGLESv2.so.2 libGL.so.1
-SHARED_LIBRARIES := $(DEVKITPRO)/libounce/lib/shared/nro/libounce.so.1 \
-	$(DEVKITPRO)/libounce/lib/shared/nro/libstdc++.so.6 \
+SHARED_LIBRARIES := $(addprefix $(DEVKITPRO)/libounce/lib/shared/nro/,$(LIBOUNCE_SHARED)) \
 	$(addprefix $(DEVKITPRO)/portlibs/switch2/lib/shared/nro/,$(OUNCEVK_SHARED))
+# The same libraries for system-manifest.sh: each devkit package and its files.
+comma := ,
+empty :=
+space := $(empty) $(empty)
+SYSTEM_COMPONENTS := libounce=$(subst $(space),$(comma),$(LIBOUNCE_SHARED)) \
+	ouncevk=$(subst $(space),$(comma),$(OUNCEVK_SHARED))
 # devkitPro's Switch portlibs that hbmenu and OunceShell link, that
 # ship a license file.
 PORTLIB_LICENSES := $(DEVKITPRO)/portlibs/switch/licenses
@@ -93,20 +108,24 @@ $(OUNCESHELL)/build/switch2/ounceshell.nro:
 
 # The zip has three parts:
 #   sdcard/        goes to the SD card as it is: the host copies it whole.
-#   ro/main, bootstrap.bin   the host reads these itself during acquisition.
+#                  The host also reads kaihen/bin/ro/main during acquisition.
+#   bootstrap.bin  the host reads it itself during acquisition.
 #   licenses/      the licenses of everything in the zip.
 $(RELEASE_ZIP): kaihen $(HBLOADER)/build/clean/main \
         $(HBMENU)/build/nro/nro/hbmenu.nro $(OUNCESHELL)/build/switch2/ounceshell.nro
 	rm -rf $(STAGE)
-	mkdir -p $(STAGE)/ro $(STAGE)/sdcard/kaihen/bin/hen $(STAGE)/sdcard/kaihen/bin/game \
-		$(STAGE)/sdcard/kaihen/lib $(STAGE)/sdcard/switch
+	mkdir -p $(STAGE)/sdcard/kaihen/bin/ro $(STAGE)/sdcard/kaihen/bin/hen \
+		$(STAGE)/sdcard/kaihen/bin/game $(STAGE)/sdcard/kaihen/bin/attach \
+		$(STAGE)/sdcard/kaihen/lib $(STAGE)/sdcard/switch/ounceshell
 	cp bootstrap/build/bootstrap.bin $(STAGE)/bootstrap.bin
-	cp ro/build/main $(STAGE)/ro/main
+	cp ro/build/main $(STAGE)/sdcard/kaihen/bin/ro/main
 	cp $(HBMENU)/build/nro/nro/hbmenu.nro $(STAGE)/sdcard/hbmenu.nro
 	cp hen/build/main $(STAGE)/sdcard/kaihen/bin/hen/main
+	cp attach/build/subsdk $(STAGE)/sdcard/kaihen/bin/attach/subsdk
 	cp $(HBLOADER)/build/clean/main $(STAGE)/sdcard/kaihen/bin/game/main
 	cp $(SHARED_LIBRARIES) $(STAGE)/sdcard/kaihen/lib/
-	cp $(OUNCESHELL)/build/switch2/ounceshell.nro $(STAGE)/sdcard/switch/
+	sh release/system-manifest.sh "$(VERSION)" $(STAGE)/sdcard $(SYSTEM_COMPONENTS)
+	cp $(OUNCESHELL)/build/switch2/ounceshell.nro $(STAGE)/sdcard/switch/ounceshell/
 	$(copy_licenses)
 	mkdir -p $(dir $(abspath $@))
 	rm -f $@

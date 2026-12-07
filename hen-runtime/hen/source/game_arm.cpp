@@ -4,6 +4,9 @@
 #include "game_arm.hpp"
 #include "../../common/paced_loader_step.hpp"
 #include "../../common/hold_eligibility.hpp"
+#include "layeredfs_heap_channel.hpp"
+#include "../../layeredfs/codefs_bindings.hpp"
+#include "../../layeredfs/program_id.hpp"
 #include "../../common/package.hpp"
 #include "../../common/result.hpp"
 #include "../../libkaihen/source/cmif_server.hpp"
@@ -20,11 +23,8 @@ constexpr Result PathNotFound = MAKERESULT(2, 1);
 /// The content attributes of the game's code file system, in Loader's
 /// OpenCodeFileSystem request and in readSignedPolicy.
 constexpr u32 GameAttributes = 1;
-// Native titles observed here use the 0x04 namespace. This is the Switch 2
-// analogue of Atmosphere's ncm::IsApplicationId range check; the exact native
-// endpoints still need live qualification against more than one game title.
-constexpr u64 ApplicationProgramIdMin = 0x0400000000010000ull;
-constexpr u64 ApplicationProgramIdMax = 0x04ffffffffffffffull;
+/// The content attributes of a Switch 1 game's code mount.
+constexpr u32 Switch1CodeAttributes = 0;
 constexpr u32 NativeNpadRevision = 5;
 constexpr char GamePackagePath[] = "@Sdcard:/kaihen/bin/game/exefs.nsp";
 constexpr char GameMainPath[] = "/kaihen/bin/game/main";
@@ -34,13 +34,15 @@ constexpr char GamePackageFile[] = "/kaihen/bin/game/exefs.nsp";
 /// a second, while the game runs.
 constexpr u32 CaptureAttempts = 20;
 constexpr u64 CaptureIntervalNs = 1000000000;
-/// How long sampleR waits for each controller to post a new sample.
+/// How long sampleOverrideButton waits for each controller to post a new
+/// sample.
 constexpr u64 InputSampleIntervalNs = 50000000;
 // Idle time after the first matching mount before stock-launch fallback.
 constexpr u64 SecondMountWatchdogNs = 15000000000ull;
 
+/// Switch 2 games and Switch 2 Editions (04 IDs) and Switch 1 games (01).
 bool isApplicationProgram(u64 program_id) {
-    return program_id >= ApplicationProgramIdMin && program_id <= ApplicationProgramIdMax;
+    return LayeredFs::isApplicationProgramId(program_id);
 }
 
 /// The value of a fault trace: the trace point that preceded the fault in the
@@ -235,6 +237,83 @@ bool GameArm::managerHousekeepingAllowed() const {
         (state_ == State::WaitForInput || state_ == State::WaitExit);
 }
 
+Result GameArm::setLayeredFsBindingTable(u64 address) {
+    R_UNLESS(started_ && memory_ && state_ == State::WaitForInput,
+             UnexpectedState);
+    R_UNLESS(!layeredfs_binding_table_ && address && !(address & 7),
+             UnexpectedState);
+    layeredfs_binding_table_ = address;
+    return 0;
+}
+
+bool GameArm::canInstallLayeredFs() const {
+    return !held_ && !bootstrap_restore_pending_ && !step_started_ &&
+        started_ && memory_ && state_ == State::WaitForInput;
+}
+
+Handle GameArm::filesystemProcessHandle() const {
+    return filesystem_process_;
+}
+
+u64 GameArm::filesystemDomainTable() const {
+    return mount_config_.table;
+}
+
+const ounce::RetainedMemoryConfig& GameArm::memoryChannel() const {
+    return memory_config_;
+}
+
+/// Names the Switch 1 game whose code mounts serve nx-hbloader as rtld, or
+/// clears it with zero (codefs_bindings.hpp homebrew_program_id).
+Result GameArm::publishHomebrewProgram(u64 program_id) {
+    if (!layeredfs_binding_table_) {
+        return program_id ? MAKERESULT(Module_Libnx, LibnxError_NotInitialized) : 0;
+    }
+    const u64 address = layeredfs_binding_table_ +
+        offsetof(LayeredFs::CodeFsBindingTable, homebrew_program_id);
+    LayeredFsHeapChannel channel(memory_config_.storage,
+                                 memory_config_.pointer_offset,
+                                 memory_config_.data_offset);
+    R_TRY(channel.begin());
+    Result rc = channel.write(address, &program_id, sizeof(program_id));
+    if (R_SUCCEEDED(rc)) {
+        u64 observed = 0;
+        rc = channel.read(address, &observed, sizeof(observed));
+        if (R_SUCCEEDED(rc) && observed != program_id) rc = UnexpectedState;
+    }
+    const Result restore = channel.restore();
+    if (R_FAILED(rc)) return rc;
+    if (R_FAILED(restore)) return restore;
+    published_homebrew_program_ = program_id;
+    return 0;
+}
+
+Result GameArm::publishCodeFsDonor(u64 object) {
+    if (!layeredfs_binding_table_) return 0;
+    const u64 address = layeredfs_binding_table_ +
+        offsetof(LayeredFs::CodeFsBindingTable, excluded_donor_object);
+    LayeredFsHeapChannel channel(memory_config_.storage,
+                                 memory_config_.pointer_offset,
+                                 memory_config_.data_offset);
+    R_TRY(channel.begin());
+
+    u64 observed = 0;
+    Result rc = channel.read(address, &observed, sizeof(observed));
+    if (R_SUCCEEDED(rc) && observed != published_donor_object_)
+        rc = UnexpectedState;
+    if (R_SUCCEEDED(rc))
+        rc = channel.write(address, &object, sizeof(object));
+    if (R_SUCCEEDED(rc)) {
+        rc = channel.read(address, &observed, sizeof(observed));
+        if (R_SUCCEEDED(rc) && observed != object)
+            rc = UnexpectedState;
+    }
+    const Result restore = channel.restore();
+    if (R_FAILED(restore)) return restore;
+    if (R_SUCCEEDED(rc)) published_donor_object_ = object;
+    return rc;
+}
+
 HenGameStatus GameArm::status() const {
     return status_;
 }
@@ -368,6 +447,9 @@ Result GameArm::openPackage() {
     }
 
     trace_.write(GameTracePoint_CycleEntered);
+    // A launch that never made its process must not leave the next launch
+    // of that game running nx-hbloader.
+    if (published_homebrew_program_) R_TRY(publishHomebrewProgram(0));
     status_.phase = HenGamePhase_OpeningPackage;
     status_.result = 0;
     status_.mounts = 0;
@@ -407,7 +489,7 @@ Result GameArm::openPackage() {
 }
 
 Result GameArm::waitForInput() {
-    if (sampleR() != InputChoice::Pressed) {
+    if (sampleOverrideButton() != InputChoice::Pressed) {
         return 0;
     }
 
@@ -443,42 +525,30 @@ Result GameArm::parkGate() {
 }
 
 Result GameArm::inspectGameRequest(const u8 request[ounce::LoaderRequestSize],
-                                   bool& game_mount, u64& title, u8& storage) {
-    game_mount = false;
+                                   GameRequest& kind, u64& title, u8& storage) {
+    kind = GameRequest::Other;
     title = 0;
     storage = 0;
     last_inspect_reason_ = 0;
     last_inspect_attrs_ = 0;
-
     ounce::CodeMountRequest decoded;
     const Result rc = ounce::decodeCodeMountRequest(request, mount_config_.root_id, decoded);
-
-    if (R_FAILED(rc)) {
-        last_inspect_reason_ = 4;
-        return UnexpectedState;
-    }
-
-    if (!decoded.open_code) {
-        last_inspect_reason_ = 1;
-        return 0;
-    }
-
+    if (R_FAILED(rc)) { last_inspect_reason_ = 4; return UnexpectedState; }
+    if (!decoded.open_code) { last_inspect_reason_ = 1; return 0; }
     const ounce::CodeMountArguments& arguments = decoded.arguments;
     title = arguments.program_id;
     storage = arguments.storage_id;
     last_inspect_attrs_ = arguments.content_attributes;
-
-    if (arguments.content_attributes != GameAttributes) {
+    if (!isApplicationProgram(title)) { last_inspect_reason_ = 3; return 0; }
+    if (arguments.content_attributes == GameAttributes) {
+        kind = GameRequest::Game;
+    } else if ((title >> 56) == 0x01 &&
+               arguments.content_attributes == Switch1CodeAttributes) {
+        kind = GameRequest::Switch1Game;
+    } else {
         last_inspect_reason_ = 2;
-        return 0;
+        kind = GameRequest::UnsupportedGame;
     }
-
-    if (!isApplicationProgram(title)) {
-        last_inspect_reason_ = 3;
-        return 0;
-    }
-
-    game_mount = true;
     return 0;
 }
 
@@ -508,7 +578,7 @@ Result GameArm::initializeInput() {
     return rc;
 }
 
-GameArm::InputChoice GameArm::sampleR() {
+GameArm::InputChoice GameArm::sampleOverrideButton() {
     constexpr HidNpadIdType ids[] = {
         HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3,
         HidNpadIdType_No4, HidNpadIdType_No5, HidNpadIdType_No6,
@@ -544,7 +614,7 @@ GameArm::InputChoice GameArm::sampleR() {
             continue;
         }
         fresh = true;
-        if (state.buttons & HidNpadButton_R) {
+        if (state.buttons & override_button_) {
             trace_.write(GameTracePoint_InputSample, 0, static_cast<u32>(index + 1));
             return InputChoice::Pressed;
         }
@@ -627,25 +697,27 @@ Result GameArm::receiveGameMount() {
         }
         first_closed_ = true;
     }
-    bool matching = false;
+    GameRequest kind = GameRequest::Other;
     u64 title = 0;
     u8 storage = 0;
-    rc = inspectGameRequest(request_, matching, title, storage);
-    // Encoded into the existing flight-recorder trace value:
-    // bit 0 = matching; bit 1 = first mount closed;
-    // bits 2-5 = rejection reason; bits 8-15 = attributes;
-    // bits 16-23 = storage; bits 24-31 = title low byte.
-    const u32 inspected = (matching ? 1u : 0u) |
-                          (first_closed_ ? 2u : 0u) |
-                          ((last_inspect_reason_ & 15u) << 2) |
-                          (static_cast<u32>(last_inspect_attrs_) << 8) |
-                          (static_cast<u32>(storage) << 16) |
-                          (static_cast<u32>(title & 255u) << 24);
-    trace_.write(GameTracePoint_RequestInspected, rc, inspected);
+    rc = inspectGameRequest(request_, kind, title, storage);
+    trace_.write(GameTracePoint_RequestInspected, rc, static_cast<u32>(kind));
     if (R_FAILED(rc)) {
         return restoreGate(rc);
     }
-    if (!matching) {
+    if ((kind == GameRequest::UnsupportedGame ||
+         kind == GameRequest::Switch1Game) && status_.mounts == 0) {
+        // While the gate is parked, each of Loader's FS requests waits for
+        // this loop, so release it. A Switch 1 game first has LayeredFS
+        // serve nx-hbloader as its rtld; without LayeredFS, or for any other
+        // game R cannot replace, the game starts as it would without R.
+        active_title_ = title;
+        active_storage_ = storage;
+        // A failure leaves the game to start normally.
+        if (kind == GameRequest::Switch1Game) publishHomebrewProgram(title);
+        return restoreGate(0, State::WaitProcess);
+    }
+    if (kind != GameRequest::Game) {
         return 0;
     }
     if (status_.mounts == 0) {
@@ -689,6 +761,11 @@ Result GameArm::receiveGameMount() {
         // restored, the pending title can continue on its stock CodeFS.
         return restoreGate(rc, State::WaitProcess);
     }
+    rc = publishCodeFsDonor(current_mount_.donor_object);
+    if (R_FAILED(rc)) {
+        // No exchange has occurred. Leave the native CodeFS path intact.
+        return restoreGate(rc, State::WaitProcess);
+    }
     rc = mount_->exchange(code_);
     return restoreGate(rc, R_SUCCEEDED(rc) ? State::WaitProcess : State::Fault);
 }
@@ -718,6 +795,8 @@ Result GameArm::waitForProcess() {
         active_title_ = title;
     }
     status_.process_id = pid;
+    // Loader has made the process: its code mounts are done.
+    if (published_homebrew_program_) R_TRY(publishHomebrewProgram(0));
     if (capture_pending_) {
         state_ = State::CapturePolicy;
         return 0;
@@ -796,7 +875,10 @@ Result GameArm::pollProcessExit() {
         R_TRY(final_mount.snapshot(entries, count));
         if (containsEntry(entries, count, code_.address)) return 0;
     }
-    if (package_) package_->close();
+    if (package_) {
+        package_->close();
+        R_TRY(publishCodeFsDonor(0));
+    }
     package_.reset();
     mount_.reset();
     gate_.reset();

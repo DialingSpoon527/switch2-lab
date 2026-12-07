@@ -18,7 +18,7 @@ build/main.o: source/main.cpp | build
 build/main.elf: build/main.o build/switch.specs
 	$(PREFIX)g++ $(LDFLAGS) $< -L$(LIBOUNCE)/lib -lounce_core -o $@
 build/hen-updater.nacp: | build
-	$(DEVKITPRO)/tools/bin/nacptool --create "HEN updater" "Homebrew" "0.2.0" $@
+	$(DEVKITPRO)/tools/bin/nacptool --create "HEN updater" "Homebrew" "0.2.1-k14" $@
 hen-updater.nro: build/main.elf build/hen-updater.nacp
 	$(DEVKITPRO)/tools/bin/elf2nro $< $@ --nacp=build/hen-updater.nacp
 clean:

@@ -937,6 +937,11 @@ static void _launchPlugins(LaunchState* args, ounce::CompilerTlsScope& tls,
             _launchRecordPlugin(args, entry.name, PluginOutcome_AutostartDisabled);
             continue;
         }
+        // LayeredFS belongs to HEN. An older plugin left on SD must not
+        // install a second set of hooks over the built-in resident.
+        if (__builtin_strcmp(entry.name, "layeredfs") == 0)
+            continue;
+
         _launchPlugin(args, tls, policy, entry.name);
         if (R_FAILED(args->result))
             break;

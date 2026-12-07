@@ -8,12 +8,15 @@
 #include "background_plugin.hpp"
 #include "managed_registry.hpp"
 #include "graceful_shutdown.hpp"
+#include "layeredfs_controller.hpp"
+#include "config.hpp"
 #include "../../libkaihen/source/cmif_server.hpp"
 
 /// HEN's IPC server. It serves the mig:usr control port, on which the
 /// bootstrap hands HEN its handles and configuration, and the homebrew
 /// sessions that it creates for processes that RO initialized. Between
-/// requests its loop advances game arming.
+/// requests its loop advances LayeredFS (LayeredFsController) and game
+/// arming.
 class HenServer {
   public:
     HenServer();
@@ -115,6 +118,8 @@ class HenServer {
     Result releaseControlPort();
 
     // Homebrew commands
+    Result getCurrentGameProcessHandle(Handle* out_process);
+    Result getFilesystemProcess(Handle* out_process);
     Result openPlugin(const HenPluginName& name, Handle* out_session);
     void removePlugin(u32 index);
     void removeExitedPlugins();
@@ -135,6 +140,7 @@ class HenServer {
     PluginRecord plugins_[HEN_MAX_PLUGINS] = {};
     u32 plugin_count_ = 0;
     HenStatus status_ = {};
+    KaihenConfig config_ = {};
     GameArm game_ = {};
     BackgroundPluginManager background_ = {};
     GracefulShutdown graceful_ = {};
@@ -166,4 +172,7 @@ class HenServer {
                                   u64 host_pid, bool from_restart = false);
     void tickGracefulShutdown();
     Result stopManaged(const HenPluginName& name, u32 reason = KaihenPluginShutdown_UserStop);
+    /// Borrows game_ and sm_proxy_, so it is declared after them. The adopt
+    /// commands also lend it fs_root_ and sm_session_.
+    LayeredFsController layeredfs_;
 };

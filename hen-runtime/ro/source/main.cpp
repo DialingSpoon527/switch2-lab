@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <cstring>
 #include <switch.h>
+#include "ips_patches.hpp"
+#include "application_memory.h"
 #include "handle.hpp"
 #include "fs_memory.h"
 #include "session.h"
@@ -21,7 +23,7 @@ constexpr u64 RegistrationRetryNs = 50000000;
 struct RoPort {
     const char* name;
     u32 space;
-    bool fs_memory; ///< ro:dmnt: FS memory access and diagnostics.
+    bool fs_memory; ///< ro:dmnt: FS and application memory access, and diagnostics.
 };
 constexpr RoPort ServicePorts[PortCount] = {
     {"ldr:ro", 1, false},
@@ -114,7 +116,7 @@ class RoServer {
     }
     bool privateCommand(u32 client, void* message) {
         RoRequest request = {};
-        if (!roParseRequest(message, &request)) return false;
+        if (roParseRequest(message, &request) != RoParse::Accepted) return false;
         if (request.cmd_id != RoCmd_YieldPrimaryPorts &&
             request.cmd_id != RoCmd_ResumePrimaryPorts &&
             request.cmd_id != RoCmd_GetPrimaryPortMask &&
@@ -151,7 +153,13 @@ class RoServer {
         }
 
         for (u32 i = 0; i < MaxSessions; i++) {
-            if (sessions_[i].get() == INVALID_HANDLE) {
+            if (sessions_[i].get() != INVALID_HANDLE)
+                continue;
+            if (retry_fs_cleanup_[i]) {
+                cleanup_results_[i] = roFsMemoryClose(&fs_patch_sessions_[i]);
+                retry_fs_cleanup_[i] = R_FAILED(cleanup_results_[i]);
+            }
+            if (R_SUCCEEDED(cleanup_results_[i])) {
                 sessions_[i].reset(session);
                 fs_memory_[i] = ServicePorts[port].fs_memory;
                 clients_[i].port_index = port;
@@ -167,8 +175,13 @@ class RoServer {
     void closeSession(u32 slot) {
         // roSessionClose always releases the client, so the slot can serve
         // the next one; RoDiagnostics counts views it could not unmap.
-        if (!fs_memory_[slot]) {
+        if (fs_memory_[slot]) {
+            cleanup_results_[slot] = roFsMemoryClose(&fs_patch_sessions_[slot]);
+            retry_fs_cleanup_[slot] = R_FAILED(cleanup_results_[slot]);
+        } else {
             roSessionClose(&clients_[slot]);
+            cleanup_results_[slot] = 0;
+            retry_fs_cleanup_[slot] = false;
         }
         fs_memory_[slot] = false;
         sessions_[slot].reset();
@@ -233,7 +246,8 @@ class RoServer {
 
         Handle copied_client = INVALID_HANDLE;
         if (fs_memory_[client]) {
-            roFsMemoryDispatch(message);
+            if (!roServeApplicationMemory(message, clients_, MaxSessions))
+                roFsMemoryDispatch(message, &fs_patch_sessions_[client]);
         } else if (!privateCommand(client, message)) {
             copied_client = roDispatch(clients_, MaxSessions, client, message);
         }
@@ -256,6 +270,9 @@ class RoServer {
     ounce::HandleOwner sessions_[MaxSessions];
     RoSession clients_[MaxSessions] = {};
     bool fs_memory_[MaxSessions] = {};
+    RoFsPatchSession fs_patch_sessions_[MaxSessions] = {};
+    Result cleanup_results_[MaxSessions] = {};
+    bool retry_fs_cleanup_[MaxSessions] = {};
 };
 
 RoServer g_server;
@@ -271,6 +288,7 @@ void __appInit(void) {
 }
 
 void __appExit(void) {
+    roClosePatchFilesystem();
 }
 }
 

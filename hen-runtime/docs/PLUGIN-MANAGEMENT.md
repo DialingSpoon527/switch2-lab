@@ -4,13 +4,13 @@
 
 This adds on-demand background-plugin launch, stop and restart to the matching kaiHEN build. The small hbmenu NRO is a controller and diagnostics screen; HEN owns the background processes. A CLI client can issue the same public IPC commands without opening the NRO.
 
-On my console, a ping plugin restarted while the host stayed open. I then stopped it, replaced HEN through the updater, and launched a **fresh plugin process through the replacement HEN**, again with the host still open. [Observed results](../TESTING.md).
+On my console, the older November runtime restarted a ping plugin while the host stayed open. I then stopped it, replaced HEN through the updater, and launched a **fresh plugin process through the replacement HEN**, again with the host still open. The current December source booted with its supervisor and LayeredFS ready; those live plugin operations were not repeated. [Observed results](../TESTING.md).
 
 ## Matching components
 
-Use the combined manager build **2026112505**, HEN API protocol 7 and updater deferred protocol 5. The matching core source is in this project's root, alongside `plugin-tools/`; all tested binaries are in `out/`. The NRO alone does not add these features to stock HEN. Older standalone plugin-manager and updater components are not interchangeable with this set.
+The current source is combined manager build **2026120101** with HEN API protocol **14** and updater deferred protocol 5. Its matching core source is in this project's root, alongside `plugin-tools/`. The preserved `out/` binaries are the earlier build 2026112505 and protocol 7, so do not combine them with current source builds. The NRO alone does not add these features to stock HEN. Older standalone plugin-manager and updater components are not interchangeable with this set.
 
-| Included file | Tested SD destination |
+| Preserved November file | Historical tested SD destination |
 | --- | --- |
 | `out/plugin-starter.nro` | `/switch/p2-plugin-control/p2-plugin-control.nro` |
 | `out/p2ping.nso` | `/kaihen/plugins/p2ping.nso` |

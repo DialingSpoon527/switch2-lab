@@ -6,31 +6,33 @@ This is one modified kaiHEN build with two related features: replacing the runni
 
 I made these changes to avoid repeating Seedsow's 4/4 for every compatible HEN change, and to start useful background services during an existing session. The hbmenu apps are optional controls for those features. The runtime owns the processes; a PC client can issue the same IPC commands.
 
-The November 25 runtime completed startup on my console, restarted a ping plugin while the host stayed open, replaced HEN with another instance of the same binary, then launched a **fresh plugin process through the replacement HEN**. RO and the supervisor stayed running. [Observed tests and limits](TESTING.md).
+The November 25 runtime completed startup on my console, restarted a ping plugin while the host stayed open, replaced HEN with another instance of the same binary, then launched a **fresh plugin process through the replacement HEN**. RO and the supervisor stayed running. On December 6, a source revision based on official kaiHEN 20261201.1 booted through Seedsow with its custom supervisor and LayeredFS ready. Live HEN replacement and on-demand plugin operations were not repeated with that revision. [Observed tests and limits](TESTING.md).
 
 ## What is here
 
 | Part | Role |
 | --- | --- |
 | `bootstrap/`, `hen/`, `ro/`, `common/` | Matching native runtime source |
+| `layeredfs/`, `attach/` | Upstream LayeredFS and game attach source |
 | `hotupdate-supervisor/` | Resident supervisor for the HEN handoff |
 | `hotupdate-controller/` | Optional HEN updater app source |
 | `libkaihen/` | Client/plugin API and lifecycle runtime |
 | `plugin-tools/` | Optional Plugin starter app, ping example and focused tests |
-| `out/` | Exact console-tested binaries, described in [BINARY-NOTICES.md](BINARY-NOTICES.md) |
+| `out/` | Preserved November 2026 binaries from the older runtime, described in [BINARY-NOTICES.md](BINARY-NOTICES.md) |
 | `tools/` | Core build/package and source-porting helpers |
 
-Based on official kaiHEN **20261123**, commit `3b23b5dc6e75539855eca69ffdda371ce69631bb`. The tested combined manager build is **2026112505**, with HEN protocol 7 and updater deferred protocol 5. These are a matched set; adding a controller NRO to stock HEN does not add the runtime features.
+The current source is based on official kaiHEN **20261201.1**, commit `605b6ba6066fb38fa6f451a872113ab4632a59fc`, with custom manager build **2026120101** and HEN protocol **14**. The older tested `out/` binaries are manager build 2026112505 and protocol 7; they are not binaries of this source revision. Matching components are required; adding a controller NRO to stock HEN does not add the runtime features.
 
 ## Plugin auto-start
 
-Third-party plugins still auto-start by default. The updated bootstrap supports
+Third-party plugins still auto-start by default. The custom bootstrap supports
 an optional blacklist and per-plugin `NAME.no-autostart` markers, keeping selected
-plugins available on demand without launching them at boot. HEN, RO and the
-supervisor remain byte-identical to manager build 2026112505.
-[Auto-start controls](docs/PLUGIN-AUTOSTART.md). On my console, the new bootstrap
-started the unmarked supervisor, skipped nine marked plugins, and allowed a
-marked ping plugin to launch on demand, respond and stop.
+plugins available on demand without launching them at boot.
+[Auto-start controls](docs/PLUGIN-AUTOSTART.md). The November revision started
+the unmarked supervisor, skipped nine marked plugins, and allowed a marked ping
+plugin to launch on demand, respond and stop. On December 6 the new revision
+booted with the supervisor alone; ten parked plugins and their markers were then
+restored to SD without restarting them.
 
 ## The two operations
 
@@ -55,13 +57,13 @@ sh plugin-tools/test.sh
 sh plugin-tools/build.sh
 ```
 
-The root Makefile builds the core, supervisor and updater controller. `plugin-tools/build.sh` also builds the Plugin starter controller and ping example. New outputs stay in component build directories; they do not overwrite the tested files in `out/`.
+The root Makefile builds the core, supervisor and updater controller. `plugin-tools/build.sh` also builds the Plugin starter controller and ping example. New outputs stay in component build directories; they do not overwrite the older tested files in `out/`.
 
 `Build-Release.cmd` and `build-release.sh` run the inherited core build/package helper. It produces fresh first-install, HEN-update and source packages; it does not package the separate Plugin starter/ping example binaries. New builds remain untested until exercised on hardware. The helper's source-porting mode can require manual reconciliation even after a clean merge.
 
 ## Limits
 
-The successful HEN handoff used the **same binary** on both sides. Different-version upgrades, repeated replacements, arbitrary plugins, interrupted transactions and normal gameplay stability remain untested.
+The successful HEN handoff used the **same binary** on both sides in the older revision. The 20261201.1-based revision has not completed a live HEN handoff or an on-demand plugin launch. Different-version upgrades, repeated replacements, arbitrary plugins, interrupted transactions and normal gameplay stability remain untested.
 
 A plugin that never registers can stall shared service lookups even after the manager times out. A failed privileged operation can crash an app, lose resident HEN or leave uncertain FS state. Recovery may require rebooting and using the working Seedsow entrypoint again. SD file backups do not guarantee recovery from persistent-storage damage. No ban-safety guarantee is established.
 

@@ -4,7 +4,7 @@
 #include "protocol.h"
 
 #define HEN_MANAGER_DIAGNOSTICS_VERSION 1
-#define HEN_MANAGER_DIAGNOSTICS_BUILD_ID 2026112505u
+#define HEN_MANAGER_DIAGNOSTICS_BUILD_ID 2026120101u
 
 enum {
     HenManagerFlag_ShellAvailable = 1u,

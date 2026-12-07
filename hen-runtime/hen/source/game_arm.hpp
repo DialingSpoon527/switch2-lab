@@ -34,6 +34,16 @@ class GameArm {
     bool backgroundContext(BackgroundPluginContext* out) const;
     Result queryProcessPresence(u64 process_id, bool* exists);
     Result start(Handle filesystem_root, Handle bootstrap_process, bool paused = false);
+    /// [hbloader] override_key of kaiHEN's configuration: the HidNpadButton
+    /// that, held at a game's launch, opens hbmenu.
+    void setOverrideButton(u64 button) { override_button_ = button; }
+    /// The FS-owned table is published only after the built-in resident and
+    /// its CodeFS hooks are installed. Zero means LayeredFS is not active.
+    Result setLayeredFsBindingTable(u64 address);
+    bool canInstallLayeredFs() const;
+    Handle filesystemProcessHandle() const;
+    u64 filesystemDomainTable() const;
+    const ounce::RetainedMemoryConfig& memoryChannel() const;
     void step();
     // Single-threaded in HEN's server loop: no concurrent GameArm::step().
     // Only WaitForInput before any Loader park or exchange can be held.
@@ -51,6 +61,21 @@ class GameArm {
     bool managerHousekeepingAllowed() const;
 
   private:
+    /// What a request on the parked Loader session is.
+    enum class GameRequest : u32 {
+        /// Not a game's code mount: another command, or a system program's.
+        Other = 0,
+        /// A game's code mount, which R replaces with nx-hbloader.
+        Game = 1,
+        /// A game's code mount whose content attributes HEN does not
+        /// handle. HEN releases Loader so that the game starts natively.
+        UnsupportedGame = 2,
+        /// A Switch 1 game's code mount (01 ID, no content attributes).
+        /// HEN has LayeredFS serve nx-hbloader as the game's rtld, then
+        /// releases Loader.
+        Switch1Game = 3,
+    };
+
     enum class InputChoice {
         Unknown,
         Released,
@@ -77,12 +102,14 @@ class GameArm {
     Result waitForProcess();
     Result capturePolicy();
     Result pollProcessExit();
+    Result publishCodeFsDonor(u64 object);
+    Result publishHomebrewProgram(u64 program_id);
     Result restoreGate(Result result, State on_success = State::WaitProcess);
     void resumeAfterRestore(State target);
-    Result inspectGameRequest(const u8 request[ounce::LoaderRequestSize], bool& game_mount,
+    Result inspectGameRequest(const u8 request[ounce::LoaderRequestSize], GameRequest& kind,
                               u64& title, u8& storage);
     Result initializeInput();
-    InputChoice sampleR();
+    InputChoice sampleOverrideButton();
     void fault(Result result);
 
     HenGameConfig configuration_ = {};
@@ -95,6 +122,9 @@ class GameArm {
     Handle filesystem_notifier_ = INVALID_HANDLE;
     Handle filesystem_root_ = INVALID_HANDLE;
     Handle loader_root_ = INVALID_HANDLE;
+    u64 layeredfs_binding_table_ = 0;
+    u64 published_donor_object_ = 0;
+    u64 published_homebrew_program_ = 0;
     ounce::DomainMountConfig current_mount_ = {};
     std::optional<GameMemory> memory_;
     std::optional<GamePackage> package_;
@@ -114,6 +144,7 @@ class GameArm {
     u32 last_inspect_reason_ = 0;
     u8 last_inspect_attrs_ = 0;
     bool input_ready_ = false;
+    u64 override_button_ = HidNpadButton_R;
     u64 active_title_ = 0;
     u8 active_storage_ = 0;
     bool configured_ = false;
