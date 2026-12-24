@@ -43,6 +43,7 @@ Everything is provided as-is, with no guarantee of function or support.
 | [HEN command bridge](hen-command-bridge/) | PC command access to a running kaiHEN homebrew session. | Version 0.3.0 used for verified bulk reads and save backups on one console. |
 | [Seedsow FS cleanup](seedsow-fs-cleaner/) | Removes recognized FS-attempt scratch folders from a selected Seedsow save after a verified SD copy of retained files. | Version 0.1.2 worked on my console. |
 | [HEN runtime](hen-runtime/) | One modified kaiHEN source tree with LayeredFS, live HEN replacement and managed background plugins. Includes optional controller apps and a ping example. | The 20261201.1-based source booted with LayeredFS ready; the preserved older binaries passed a plugin restart, one same-build HEN replacement and a fresh plugin launch afterward. |
+| [Combined HEN source candidate](hen-runtime-next/) | Current upstream kaiHEN plus an experimental retained FS memory API and Miella Selene's plugin boot guard, with source provenance. | Cross-compiled on PC. This exact revision has not run on the console. |
 
 ## Licensing
 
